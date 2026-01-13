@@ -3,6 +3,9 @@ import { validateCandidateData } from '../validator';
 import { Education } from '../../domain/models/Education';
 import { WorkExperience } from '../../domain/models/WorkExperience';
 import { Resume } from '../../domain/models/Resume';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
 
 export const addCandidate = async (candidateData: any) => {
     try {
@@ -62,4 +65,60 @@ export const findCandidateById = async (id: number): Promise<Candidate | null> =
         console.error('Error al buscar el candidato:', error);
         throw new Error('Error al recuperar el candidato');
     }
+};
+
+interface UpdateStageResult {
+    candidateId: number;
+    applicationId: number;
+    previousStage: number;
+    newStage: number;
+}
+
+export const updateCandidateStage = async (
+    candidateId: number,
+    newStage: number
+): Promise<UpdateStageResult> => {
+    // Verificar que el candidato existe
+    const candidate = await prisma.candidate.findUnique({
+        where: { id: candidateId }
+    });
+
+    if (!candidate) {
+        throw new Error('Candidate not found');
+    }
+
+    // Verificar que el nuevo step de entrevista existe
+    const interviewStep = await prisma.interviewStep.findUnique({
+        where: { id: newStage }
+    });
+
+    if (!interviewStep) {
+        throw new Error('Interview step not found');
+    }
+
+    // Buscar la aplicación activa del candidato
+    // Si tiene múltiples aplicaciones, actualizamos la más reciente
+    const application = await prisma.application.findFirst({
+        where: { candidateId },
+        orderBy: { applicationDate: 'desc' }
+    });
+
+    if (!application) {
+        throw new Error('No application found for this candidate');
+    }
+
+    const previousStage = application.currentInterviewStep;
+
+    // Actualizar la etapa de la aplicación
+    await prisma.application.update({
+        where: { id: application.id },
+        data: { currentInterviewStep: newStage }
+    });
+
+    return {
+        candidateId,
+        applicationId: application.id,
+        previousStage,
+        newStage
+    };
 };
